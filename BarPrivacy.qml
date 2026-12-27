@@ -11,12 +11,20 @@ BarFace {
     readonly property bool showCamMute: plugin ? !!plugin.setting("showCameraMuteInBar", true) : true
     readonly property bool isLabeled: root.variant === "labeled"
 
-    readonly property var activeEntries: root.isPreview
-        ? [
-            { key: "mic:1", kind: "mic", nodeId: "1", appName: "Discord", binary: "Discord", pid: "4210", active: true, streamMuted: false, muted: false, canMute: true },
-            { key: "camera:2", kind: "camera", nodeId: "2", appName: "OBS Studio", binary: "obs", pid: "5104", active: true, streamMuted: false, muted: false, canMute: false }
-        ]
-        : (mainObj ? mainObj.entries : [])
+    readonly property var activeEntries: {
+        if (root.isPreview) {
+            return [
+                { key: "mic:1", kind: "mic", nodeId: "1", appName: "Discord", binary: "Discord", pid: "4210", active: true, streamMuted: false, muted: false, canMute: true },
+                { key: "camera:2", kind: "camera", nodeId: "2", appName: "OBS Studio", binary: "obs", pid: "5104", active: true, streamMuted: false, muted: false, canMute: false }
+            ];
+        }
+        var all = mainObj ? mainObj.entries : [];
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            if (all[i] && all[i].active) out.push(all[i]);
+        }
+        return out;
+    }
 
     readonly property int micCount: root.isPreview ? 1 : (mainObj ? mainObj.micCount : 0)
     readonly property int cameraCount: root.isPreview ? 1 : (mainObj ? mainObj.cameraCount : 0)
@@ -26,10 +34,11 @@ BarFace {
     readonly property bool camMuted: root.isPreview ? false : (mainObj ? mainObj.cameraMuted : false)
     readonly property bool hasMic: root.isPreview ? true : (mainObj ? mainObj.hasDefaultMic : false)
     readonly property bool hasCam: root.isPreview ? true : (mainObj ? mainObj.hasCameraDevice : false)
+    readonly property string camStatus: root.isPreview ? "" : (mainObj ? mainObj.cameraStatusText : "")
     readonly property string errMsg: root.isPreview ? "" : (mainObj ? mainObj.errorText : "")
 
-    // Always visible when mic/camera mute button is enabled (default: mic mute button ON), or when any capture/mute is active
-    property bool isFaceVisible: root.isPreview || root.showMicMute || root.showCamMute || root.hasActive || root.micMuted || root.camMuted
+    // Visible when mic mute button is shown, camera mute button is shown on a machine with a camera, or anything is active/muted
+    property bool isFaceVisible: root.isPreview || root.showMicMute || (root.showCamMute && root.hasCam) || root.hasActive || root.micMuted || root.camMuted
 
     function kindLabel(kind) {
         if (!plugin) return kind === "mic" ? "Microphone" : (kind === "camera" ? "Camera" : "Screen share");
@@ -53,6 +62,10 @@ BarFace {
                 : (root.cameraCount > 0
                     ? plugin.t("tt_cam_in_use", "Camera in use")
                     : plugin.t("tt_cam_ready", "Camera ready"))));
+        }
+
+        if (root.camStatus !== "") {
+            lines.push(root.camStatus);
         }
 
         if (root.activeEntries.length > 0) {
@@ -79,7 +92,7 @@ BarFace {
         id: barGrid
 
         readonly property bool showMicSlot: root.showMicMute || root.micCount > 0 || root.micMuted
-        readonly property bool showCamSlot: root.showCamMute || root.cameraCount > 0 || root.camMuted
+        readonly property bool showCamSlot: (root.showCamMute && root.hasCam) || root.cameraCount > 0 || root.camMuted
         readonly property bool showScrSlot: root.screenCount > 0
         readonly property bool showLabelText: root.isLabeled && root.hasActive && !root.isVertical && !root.isCompact
         readonly property bool showPopupBtn: !barGrid.showLabelText
@@ -94,7 +107,7 @@ BarFace {
         horizontalItemAlignment: Grid.AlignHCenter
         verticalItemAlignment: Grid.AlignVCenter
 
-        // 1) 1-Click Microphone Mute Button (crossed out 󰍭 in red when muted, peach when active, text when idle)
+        // 1) 1-Click Microphone Mute Button (icon-only colour, no tinted square)
         Item {
             visible: barGrid.showMicSlot
             width: root.s(22)
@@ -102,13 +115,10 @@ BarFace {
 
             Rectangle {
                 anchors.fill: parent
-                radius: root.s(6)
-                color: {
-                    if (!root.themeObj) return "transparent";
-                    if (root.micMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.20);
-                    if (root.micCount > 0) return Qt.rgba(root.themeObj.peach.r, root.themeObj.peach.g, root.themeObj.peach.b, 0.16);
-                    return micClickArea.containsMouse ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.12) : "transparent";
-                }
+                radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
+                color: (root.themeObj && micClickArea.containsMouse)
+                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
+                    : "transparent"
             }
 
             PluginIcon {
@@ -141,7 +151,7 @@ BarFace {
             }
         }
 
-        // 2) 1-Click Camera Mute / Indicator (crossed out 󰗟 in red when muted, green when active)
+        // 2) 1-Click Camera Mute / Indicator (only shown when a camera is present or active/muted; icon-only colour)
         Item {
             visible: barGrid.showCamSlot
             width: root.s(22)
@@ -149,13 +159,10 @@ BarFace {
 
             Rectangle {
                 anchors.fill: parent
-                radius: root.s(6)
-                color: {
-                    if (!root.themeObj) return "transparent";
-                    if (root.camMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.20);
-                    if (root.cameraCount > 0) return Qt.rgba(root.themeObj.green.r, root.themeObj.green.g, root.themeObj.green.b, 0.16);
-                    return camClickArea.containsMouse ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.12) : "transparent";
-                }
+                radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
+                color: (root.themeObj && camClickArea.containsMouse)
+                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
+                    : "transparent"
             }
 
             PluginIcon {
@@ -220,9 +227,9 @@ BarFace {
 
             Rectangle {
                 anchors.fill: parent
-                radius: root.s(6)
+                radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
                 color: (root.themeObj && popBtnArea.containsMouse)
-                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.12)
+                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
                     : "transparent"
             }
 

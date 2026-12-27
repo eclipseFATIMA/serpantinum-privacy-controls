@@ -8,10 +8,13 @@ Popup {
     readonly property var mainObj: plugin ? plugin.main : null
     readonly property var themeObj: plugin ? plugin.theme : null
     readonly property var entries: mainObj ? mainObj.entries : []
+    readonly property int activeCount: mainObj ? mainObj.activeCount : 0
     readonly property bool micMuted: mainObj ? mainObj.defaultMicMuted : false
     readonly property bool camMuted: mainObj ? mainObj.cameraMuted : false
     readonly property bool hasMic: mainObj ? mainObj.hasDefaultMic : false
     readonly property bool hasCam: mainObj ? mainObj.hasCameraDevice : false
+    readonly property bool showCamControl: root.hasCam || (mainObj && mainObj.cameraCount > 0) || root.camMuted
+    readonly property string camStatus: mainObj ? mainObj.cameraStatusText : ""
     readonly property string errMsg: mainObj ? mainObj.errorText : ""
 
     readonly property real pad: plugin ? Math.round(plugin.s(14)) : 14
@@ -19,6 +22,11 @@ Popup {
     readonly property real controlsH: plugin ? Math.round(plugin.s(38)) : 38
     readonly property real rowH: plugin ? Math.round(plugin.s(58)) : 58
     readonly property real rowGap: plugin ? Math.round(plugin.s(8)) : 8
+    readonly property real cornerRadius: root.themeObj ? root.themeObj.borderRadius : 12
+
+    onShownChanged: {
+        if (shown && root.mainObj) root.mainObj.refresh();
+    }
 
     function kindLabel(kind) {
         if (!plugin) return kind === "mic" ? "Microphone" : (kind === "camera" ? "Camera" : "Screen share");
@@ -27,16 +35,9 @@ Popup {
         return plugin.t("kind_screen", "Screen share");
     }
 
-    Rectangle {
+    PluginCard {
         anchors.fill: parent
-        radius: root.themeObj ? root.themeObj.clampedBorderRadius : 12
-        color: {
-            if (!root.themeObj) return "#1e1e2e";
-            var alpha = root.themeObj.elementOpacity !== undefined ? root.themeObj.elementOpacity : 1.0;
-            return Qt.rgba(root.themeObj.surface0.r, root.themeObj.surface0.g, root.themeObj.surface0.b, Math.max(0.85, alpha));
-        }
-        border.width: 1
-        border.color: root.themeObj ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10) : "#1affffff"
+        baseColor: root.themeObj ? root.themeObj.base : "#1e1e2e"
 
         // --- Header ---
         Item {
@@ -55,7 +56,7 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "󰒃"
                 font.pixelSize: plugin ? Math.round(plugin.s(18)) : 18
-                color: root.entries.length > 0
+                color: root.activeCount > 0
                     ? (root.themeObj ? root.themeObj.peach : "#fab387")
                     : (root.themeObj ? root.themeObj.blue : "#89b4fa")
             }
@@ -86,9 +87,8 @@ Popup {
                     text: {
                         if (!plugin) return "";
                         if (root.errMsg !== "") return root.errMsg;
-                        var cnt = root.entries.length;
-                        if (cnt === 0) return plugin.t("status_none", "No active streams");
-                        return plugin.t("status_active", "{count} active").replace("{count}", String(cnt));
+                        if (root.activeCount === 0) return plugin.t("status_none", "No active streams");
+                        return plugin.t("status_active", "{count} active").replace("{count}", String(root.activeCount));
                     }
                     font.pixelSize: plugin ? Math.round(plugin.s(11)) : 11
                     color: root.errMsg !== ""
@@ -99,7 +99,7 @@ Popup {
             }
         }
 
-        // --- Quick 1-click Mute Bar (Microphone + Camera) ---
+        // --- Quick 1-click Mute Bar (Microphone + Camera, solid surface1 buttons, icon-only red when muted) ---
         Item {
             id: quickControls
             anchors.top: header.bottom
@@ -119,16 +119,12 @@ Popup {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: parent.halfW
-                radius: root.themeObj ? Math.max(6, Math.min(10, root.themeObj.borderRadius)) : 8
+                width: root.showCamControl ? parent.halfW : parent.width
+                radius: root.cornerRadius
                 opacity: root.hasMic ? 1.0 : 0.5
-                color: {
-                    if (!root.themeObj) return "#45475a";
-                    if (root.micMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.22);
-                    return micToggleArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1;
-                }
-                border.width: root.micMuted ? 1 : 0
-                border.color: root.themeObj ? Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.55) : "#f38ba8"
+                color: root.themeObj
+                    ? (micToggleArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1)
+                    : "#45475a"
 
                 Row {
                     anchors.centerIn: parent
@@ -150,9 +146,7 @@ Popup {
                             : (plugin ? plugin.t("btn_mute_mic", "Mute mic") : "Mute mic")
                         font.pixelSize: plugin ? Math.round(plugin.s(12)) : 12
                         font.weight: Font.Medium
-                        color: root.micMuted
-                            ? (root.themeObj ? root.themeObj.red : "#f38ba8")
-                            : (root.themeObj ? root.themeObj.text : "#cdd6f4")
+                        color: root.themeObj ? root.themeObj.text : "#cdd6f4"
                     }
                 }
 
@@ -166,21 +160,18 @@ Popup {
                 }
             }
 
-            // Camera global mute toggle (crossed-out 󰗟 when muted)
+            // Camera global mute toggle (only shown when a camera is present or active/muted)
             Rectangle {
                 id: camToggleBtn
+                visible: root.showCamControl
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: parent.halfW
-                radius: root.themeObj ? Math.max(6, Math.min(10, root.themeObj.borderRadius)) : 8
-                color: {
-                    if (!root.themeObj) return "#45475a";
-                    if (root.camMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.22);
-                    return camToggleArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1;
-                }
-                border.width: root.camMuted ? 1 : 0
-                border.color: root.themeObj ? Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.55) : "#f38ba8"
+                radius: root.cornerRadius
+                color: root.themeObj
+                    ? (camToggleArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1)
+                    : "#45475a"
 
                 Row {
                     anchors.centerIn: parent
@@ -202,9 +193,7 @@ Popup {
                             : (plugin ? plugin.t("btn_mute_cam", "Mute cam") : "Mute cam")
                         font.pixelSize: plugin ? Math.round(plugin.s(12)) : 12
                         font.weight: Font.Medium
-                        color: root.camMuted
-                            ? (root.themeObj ? root.themeObj.red : "#f38ba8")
-                            : (root.themeObj ? root.themeObj.text : "#cdd6f4")
+                        color: root.themeObj ? root.themeObj.text : "#cdd6f4"
                     }
                 }
 
@@ -219,9 +208,37 @@ Popup {
             }
         }
 
+        // --- Honest reason banner when camera mute cannot block (e.g., direct /dev/video*, missing exec, failed pw-link) ---
+        Rectangle {
+            id: statusBanner
+            visible: root.camStatus !== ""
+            anchors.top: quickControls.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: visible ? (plugin ? Math.round(plugin.s(8)) : 8) : 0
+            anchors.leftMargin: root.pad
+            anchors.rightMargin: root.pad
+            height: visible ? (statusTxt.implicitHeight + (plugin ? Math.round(plugin.s(12)) : 12)) : 0
+            radius: root.cornerRadius
+            color: root.themeObj ? root.themeObj.surface0 : "#313244"
+
+            PluginText {
+                id: statusTxt
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: plugin ? Math.round(plugin.s(10)) : 10
+                anchors.rightMargin: plugin ? Math.round(plugin.s(10)) : 10
+                wrapMode: Text.WordWrap
+                text: root.camStatus
+                font.pixelSize: plugin ? Math.round(plugin.s(11)) : 11
+                color: root.themeObj ? root.themeObj.red : "#f38ba8"
+            }
+        }
+
         Rectangle {
             id: sep
-            anchors.top: quickControls.bottom
+            anchors.top: statusBanner.visible ? statusBanner.bottom : quickControls.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.topMargin: plugin ? Math.round(plugin.s(10)) : 10
@@ -292,8 +309,8 @@ Popup {
 
                     width: ListView.view.width
                     height: root.rowH
-                    radius: root.themeObj ? Math.max(6, Math.min(12, root.themeObj.borderRadius)) : 8
-                    color: root.themeObj ? Qt.rgba(root.themeObj.surface1.r, root.themeObj.surface1.g, root.themeObj.surface1.b, 0.58) : "#45475a"
+                    radius: root.cornerRadius
+                    color: root.themeObj ? root.themeObj.surface0 : "#313244"
 
                     Rectangle {
                         id: iconBadge
@@ -302,18 +319,20 @@ Popup {
                         anchors.verticalCenter: parent.verticalCenter
                         width: plugin ? Math.round(plugin.s(34)) : 34
                         height: width
-                        radius: root.themeObj ? Math.max(6, Math.min(10, root.themeObj.borderRadius - 2)) : 8
-                        color: Qt.rgba(accentCol.r, accentCol.g, accentCol.b, 0.16)
+                        radius: root.cornerRadius
+                        color: root.themeObj ? root.themeObj.surface1 : "#45475a"
 
                         PluginIcon {
                             anchors.centerIn: parent
                             text: Priv.kindIcon(modelData.kind, modelData.muted)
                             font.pixelSize: plugin ? Math.round(plugin.s(17)) : 17
-                            color: accentCol
+                            color: modelData.active || modelData.muted
+                                ? accentCol
+                                : (root.themeObj ? root.themeObj.subtext0 : "#a6adc8")
                         }
                     }
 
-                    // Per-app quick mute button for microphone streams (crosses out 󰍭 when muted)
+                    // Per-app quick mute button for microphone streams (surface1, icon-only red when muted)
                     Rectangle {
                         id: streamMuteBtn
                         visible: modelData.canMute
@@ -322,14 +341,10 @@ Popup {
                         anchors.verticalCenter: parent.verticalCenter
                         width: plugin ? Math.round(plugin.s(34)) : 34
                         height: width
-                        radius: root.themeObj ? Math.max(6, Math.min(10, root.themeObj.borderRadius - 2)) : 8
-                        color: {
-                            if (!root.themeObj) return "#585b70";
-                            if (modelData.streamMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.22);
-                            return streamMuteArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1;
-                        }
-                        border.width: modelData.streamMuted ? 1 : 0
-                        border.color: root.themeObj ? Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.55) : "#f38ba8"
+                        radius: root.cornerRadius
+                        color: root.themeObj
+                            ? (streamMuteArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1)
+                            : "#45475a"
 
                         PluginIcon {
                             anchors.centerIn: parent
@@ -349,21 +364,19 @@ Popup {
                         }
                     }
 
-                    // Camera mute button on camera rows (crosses out 󰗟 when muted)
+                    // Camera mute button on PipeWire camera rows (hidden for direct /dev/video* streams that cannot be cut)
                     Rectangle {
                         id: camStreamBtn
-                        visible: modelData.kind === "camera"
+                        visible: modelData.kind === "camera" && !modelData.directV4l2
                         anchors.right: parent.right
                         anchors.rightMargin: plugin ? Math.round(plugin.s(10)) : 10
                         anchors.verticalCenter: parent.verticalCenter
                         width: plugin ? Math.round(plugin.s(34)) : 34
                         height: width
-                        radius: root.themeObj ? Math.max(6, Math.min(10, root.themeObj.borderRadius - 2)) : 8
-                        color: {
-                            if (!root.themeObj) return "#585b70";
-                            if (root.camMuted) return Qt.rgba(root.themeObj.red.r, root.themeObj.red.g, root.themeObj.red.b, 0.22);
-                            return camStreamArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1;
-                        }
+                        radius: root.cornerRadius
+                        color: root.themeObj
+                            ? (camStreamArea.containsMouse ? root.themeObj.surface2 : root.themeObj.surface1)
+                            : "#45475a"
 
                         PluginIcon {
                             anchors.centerIn: parent
@@ -383,22 +396,24 @@ Popup {
                         }
                     }
 
-                    // Active badge for screen share
+                    // Active badge for screen share or direct /dev/video* camera streams
                     Rectangle {
                         id: livePill
-                        visible: modelData.kind === "screen"
+                        visible: modelData.kind === "screen" || (modelData.kind === "camera" && modelData.directV4l2)
                         anchors.right: parent.right
                         anchors.rightMargin: plugin ? Math.round(plugin.s(10)) : 10
                         anchors.verticalCenter: parent.verticalCenter
                         width: liveTxt.implicitWidth + (plugin ? Math.round(plugin.s(14)) : 14)
                         height: plugin ? Math.round(plugin.s(22)) : 22
-                        radius: height / 2
-                        color: Qt.rgba(accentCol.r, accentCol.g, accentCol.b, 0.18)
+                        radius: root.cornerRadius
+                        color: root.themeObj ? root.themeObj.surface1 : "#45475a"
 
                         PluginText {
                             id: liveTxt
                             anchors.centerIn: parent
-                            text: plugin ? plugin.t("badge_live", "Active") : "Active"
+                            text: modelData.directV4l2
+                                ? (plugin ? plugin.t("badge_direct", "Direct") : "Direct")
+                                : (plugin ? plugin.t("badge_live", "Active") : "Active")
                             font.pixelSize: plugin ? Math.round(plugin.s(10.5)) : 10.5
                             font.bold: true
                             color: accentCol
@@ -409,7 +424,7 @@ Popup {
                     Item {
                         anchors.left: iconBadge.right
                         anchors.leftMargin: plugin ? Math.round(plugin.s(10)) : 10
-                        anchors.right: modelData.canMute ? streamMuteBtn.left : (modelData.kind === "camera" ? camStreamBtn.left : livePill.left)
+                        anchors.right: modelData.canMute ? streamMuteBtn.left : (camStreamBtn.visible ? camStreamBtn.left : livePill.left)
                         anchors.rightMargin: plugin ? Math.round(plugin.s(8)) : 8
                         anchors.verticalCenter: parent.verticalCenter
                         height: appTxt.implicitHeight + metaTxt.implicitHeight + 2
@@ -437,6 +452,9 @@ Popup {
                                 }
                                 if (modelData.pid) {
                                     parts.push("PID " + modelData.pid);
+                                }
+                                if (!modelData.active) {
+                                    parts.push(plugin ? plugin.t("status_idle", "Idle") : "Idle");
                                 }
                                 if (modelData.muted) {
                                     parts.push(plugin ? plugin.t("status_muted", "Muted") : "Muted");
