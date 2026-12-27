@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "eclipsefatima.privacy-indicator",
+  "id": "eclipsefatima.privacy-controls",
   "name": "@name",
   "version": "1.0.0",
   "description": "@description",
@@ -16,7 +16,7 @@
   "contributes": {
     "barModules": [
       {
-        "id": "privacy",
+        "id": "controls",
         "name": "@bar_name",
         "icon": "󰍬",
         "defaultVariant": "icons",
@@ -28,7 +28,7 @@
     ],
     "popups": [
       {
-        "id": "privacy",
+        "id": "controls",
         "file": "PrivacyPopup.qml",
         "width": 350,
         "height": 420,

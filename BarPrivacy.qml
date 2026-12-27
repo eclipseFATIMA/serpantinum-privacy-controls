@@ -71,8 +71,8 @@ BarFace {
     }
 
     // Fallback clicks on bar padding: open popup (or right-click opens popup)
-    onClicked: root.togglePopup("privacy")
-    onRightClicked: root.togglePopup("privacy")
+    onClicked: root.togglePopup("controls")
+    onRightClicked: root.togglePopup("controls")
     onMiddleClicked: if (!root.isPreview && root.mainObj) root.mainObj.toggleDefaultMicMute()
 
     Grid {
@@ -133,7 +133,7 @@ BarFace {
                 onClicked: function (mouse) {
                     mouse.accepted = true;
                     if (mouse.button === Qt.RightButton) {
-                        root.togglePopup("privacy");
+                        root.togglePopup("controls");
                     } else if (root.mainObj) {
                         root.mainObj.toggleDefaultMicMute();
                     }
@@ -180,7 +180,7 @@ BarFace {
                 onClicked: function (mouse) {
                     mouse.accepted = true;
                     if (mouse.button === Qt.RightButton) {
-                        root.togglePopup("privacy");
+                        root.togglePopup("controls");
                     } else if (root.mainObj) {
                         root.mainObj.toggleCameraMute();
                     }
@@ -243,7 +243,7 @@ BarFace {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: function (mouse) {
                     mouse.accepted = true;
-                    root.togglePopup("privacy");
+                    root.togglePopup("controls");
                 }
             }
         }

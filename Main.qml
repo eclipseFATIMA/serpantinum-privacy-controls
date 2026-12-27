@@ -426,7 +426,7 @@ PluginMain {
     onLoaded: {
         if (plugin) {
             root.cameraMuted = !!plugin.setting("_cameraMuted", false);
-            plugin.log.info("Privacy indicator plugin loaded");
+            plugin.log.info("Privacy controls plugin loaded");
         }
         startupTimer.start();
         rebuild();
@@ -435,6 +435,6 @@ PluginMain {
     onUnloading: {
         rebuildTimer.stop();
         startupTimer.stop();
-        if (plugin) plugin.log.info("Privacy indicator plugin unloaded");
+        if (plugin) plugin.log.info("Privacy controls plugin unloaded");
     }
 }
