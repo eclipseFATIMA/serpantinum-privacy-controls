@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "id": "eclipsefatima.privacy-indicator",
+  "name": "@name",
+  "version": "1.0.0",
+  "description": "@description",
+  "authors": ["eclipsefatima"],
+  "license": "MIT",
+  "tags": ["privacy", "microphone", "camera", "screencast", "recording", "mute", "bar"],
+  "serpantinum": ">=2.8.0",
+  "api": 1,
+  "icon": "󰍬",
+  "i18n": "i18n",
+  "permissions": ["exec"],
+  "main": "Main.qml",
+  "contributes": {
+    "barModules": [
+      {
+        "id": "privacy",
+        "name": "@bar_name",
+        "icon": "󰍬",
+        "defaultVariant": "icons",
+        "variants": {
+          "icons": { "name": "@v_icons", "icon": "󰍬", "face": "BarPrivacy.qml" },
+          "labeled": { "name": "@v_labeled", "icon": "󰄀", "face": "BarPrivacy.qml" }
+        }
+      }
+    ],
+    "popups": [
+      {
+        "id": "privacy",
+        "file": "PrivacyPopup.qml",
+        "width": 350,
+        "height": 420,
+        "anchor": "bar"
+      }
+    ],
+    "settings": [
+      {
+        "key": "showMicMuteInBar",
+        "type": "switch",
+        "label": "@s_mic_mute_bar",
+        "description": "@s_mic_mute_bar_desc",
+        "default": true
+      },
+      {
+        "key": "showCameraMuteInBar",
+        "type": "switch",
+        "label": "@s_cam_mute_bar",
+        "description": "@s_cam_mute_bar_desc",
+        "default": true
+      },
+      {
+        "key": "monitorMic",
+        "type": "switch",
+        "label": "@s_monitor_mic",
+        "description": "@s_monitor_mic_desc",
+        "default": true
+      },
+      {
+        "key": "monitorCamera",
+        "type": "switch",
+        "label": "@s_monitor_camera",
+        "description": "@s_monitor_camera_desc",
+        "default": true
+      },
+      {
+        "key": "monitorScreen",
+        "type": "switch",
+        "label": "@s_monitor_screen",
+        "description": "@s_monitor_screen_desc",
+        "default": true
+      },
+      {
+        "key": "hideMutedStreams",
+        "type": "switch",
+        "label": "@s_hide_muted",
+        "description": "@s_hide_muted_desc",
+        "default": false
+      },
+      {
+        "key": "notifyOnCapture",
+        "type": "switch",
+        "label": "@s_notify_capture",
+        "description": "@s_notify_capture_desc",
+        "default": false
+      }
+    ]
+  }
+}
