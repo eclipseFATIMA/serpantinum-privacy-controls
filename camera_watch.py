@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Adapted from Serpantinum's scripts/system/camera_watch.py
+# (https://github.com/ilyamiro/serpantinum), licensed under AGPL-3.0-or-later.
+# This file is distributed under the GNU Affero General Public License v3.0 or later.
 """Event-driven (inotify) watcher for direct /dev/video* camera access.
 
 Outputs one JSON line whenever camera devices or processes holding them open change:
@@ -133,7 +138,6 @@ def main():
     poller.register(fd, select.POLLIN)
     poller.register(sys.stdout.fileno(), 0)
 
-    watched = set()
     cam_paths = set()
     refresh = True
     last_payload = None
@@ -142,9 +146,7 @@ def main():
         if refresh:
             cam_paths = list_cameras()
             for p in cam_paths:
-                if p not in watched:
-                    if watch(p, IN_OPEN | IN_CLOSE) >= 0:
-                        watched.add(p)
+                watch(p, IN_OPEN | IN_CLOSE)
 
         payload = {
             "cameras": sorted(cam_paths),

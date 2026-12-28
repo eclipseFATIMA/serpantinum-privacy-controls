@@ -23,3 +23,8 @@ A reactive privacy control center for [Serpantinum](https://serpantinum.dev): al
    ```
 2. Drag **Privacy controls: Mic & camera** onto your bar in **Settings → Bar → General → Bar configuration**.
 3. Customize bar buttons, monitoring toggles, and notifications in **Settings → Plugins → Privacy controls**.
+
+## License
+
+- All plugin QML, JavaScript, JSON, and documentation files are licensed under the **MIT License** (see `LICENSE`).
+- `camera_watch.py` is adapted from [Serpantinum](https://github.com/ilyamiro/serpantinum)'s `scripts/system/camera_watch.py` and is licensed under **AGPL-3.0-or-later**.

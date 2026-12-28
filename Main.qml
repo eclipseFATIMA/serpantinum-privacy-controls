@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.sdk
@@ -34,6 +35,7 @@ PluginMain {
     property bool _startupSettled: false
     property bool _pluginLoaded: false
     property bool _cameraActionBusy: false
+    property bool _cameraMuteDesired: false
 
     // wpctl mute state cache for virtual sources (Audio/Source/Virtual) whose PwNode has no `.audio`
     property bool _wpctlDefaultMicMuted: false
@@ -45,6 +47,19 @@ PluginMain {
     readonly property bool canExec: !!(plugin && plugin.permissions && plugin.permissions.has("exec"))
     readonly property var linkGroups: (Pipewire && Pipewire.linkGroups && Pipewire.linkGroups.values) ? [...Pipewire.linkGroups.values] : []
     readonly property var allNodes: (Pipewire && Pipewire.nodes && Pipewire.nodes.values) ? [...Pipewire.nodes.values] : []
+    readonly property bool hasVirtualMic: {
+        if (root.defaultMicNode && !root.defaultMicNode.audio) return true;
+        var groups = root.linkGroups;
+        for (var i = 0; i < groups.length; i++) {
+            var g = groups[i];
+            if (g && g.source && g.target && g.state === PwLinkState.Active
+                && Priv.isMicrophoneSource(g.source) && Priv.isAudioCaptureStream(g.target)
+                && !g.source.audio) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // IMPORTANT: do NOT require `.audio` here — `.audio` only binds AFTER PwObjectTracker tracks the node,
     // and virtual sources (Audio/Source/Virtual) may never expose `.audio` at all.
@@ -93,11 +108,19 @@ PluginMain {
                     var payload = JSON.parse(trimmed);
                     root._v4l2Cameras = Array.isArray(payload.cameras) ? payload.cameras : [];
                     root._directCameraApps = Array.isArray(payload.apps) ? payload.apps : [];
-                    if (root.cameraMuted && root._directCameraApps.length > 0) {
-                        root.cameraMuted = false;
-                        root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
-                    } else if (root._directCameraApps.length === 0 && root.cameraStatusText !== "" && root.canExec) {
-                        root.cameraStatusText = "";
+                    if (root._directCameraApps.length > 0) {
+                        if (root.cameraMuted || root._cameraMuteDesired) {
+                            root.cameraMuted = false;
+                            root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
+                        }
+                    } else {
+                        if (root.cameraStatusText !== "" && root.canExec) {
+                            root.cameraStatusText = "";
+                        }
+                        // Resume camera mute automatically once a brief direct /dev/video* open (e.g. device listing) closes
+                        if (root._cameraMuteDesired && !root.cameraMuted && root.canExec) {
+                            root._blockCameraLinks(true);
+                        }
                     }
                     root.scheduleRebuild();
                 } catch (e) {}
@@ -107,11 +130,33 @@ PluginMain {
             if (!running) {
                 root._v4l2Cameras = [];
                 root._directCameraApps = [];
-                if (root.cameraMuted && !root.canExec) {
+                if ((root.cameraMuted || root._cameraMuteDesired) && !root.canExec) {
+                    root._cameraMuteDesired = false;
                     root.cameraMuted = false;
                     root.cameraStatusText = root._t("err_cam_no_exec", "Enable exec permission to mute camera");
                 }
                 root.scheduleRebuild();
+            }
+        }
+    }
+
+    // Event-driven pactl subscribe watcher for external mute changes on virtual microphones without PwNode.audio
+    Timer {
+        id: wpctlSyncTimer
+        interval: 80
+        repeat: false
+        onTriggered: root._syncVirtualMicStates()
+    }
+
+    Process {
+        id: pactlWatcher
+        running: root._pluginLoaded && root.canExec && root.hasVirtualMic
+        command: ["pactl", "subscribe"]
+        stdout: SplitParser {
+            onRead: function (line) {
+                if (/Event\s+'(change|new|remove)'\s+on\s+(source|source-output|server)/i.test(String(line || ""))) {
+                    wpctlSyncTimer.restart();
+                }
             }
         }
     }
@@ -322,17 +367,19 @@ PluginMain {
     // --- Camera Mute (strictly verifies exec permission, direct /dev/video* usage, and pw-link removal) ---
     function toggleCameraMute() {
         if (root._cameraActionBusy) return false;
-        if (!root.hasCameraDevice && !root.cameraMuted) return false;
+        if (!root.hasCameraDevice && !root.cameraMuted && !root._cameraMuteDesired) return false;
 
-        if (root.cameraMuted) {
+        if (root.cameraMuted || root._cameraMuteDesired) {
+            root._cameraMuteDesired = false;
             root.cameraMuted = false;
             root.cameraStatusText = "";
-            root._restoreCameraLinks();
+            root._restoreCameraLinks(false);
             root.scheduleRebuild();
             return true;
         }
 
         if (!root.canExec) {
+            root._cameraMuteDesired = false;
             root.cameraMuted = false;
             root.cameraStatusText = root._t("err_cam_no_exec", "Enable exec permission to mute camera");
             root.scheduleRebuild();
@@ -340,6 +387,7 @@ PluginMain {
         }
 
         if (root._directCameraApps.length > 0) {
+            root._cameraMuteDesired = false;
             root.cameraMuted = false;
             root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
             root.scheduleRebuild();
@@ -353,6 +401,7 @@ PluginMain {
 
     function _blockCameraLinks(fromUserToggle) {
         if (!root.canExec) {
+            root._cameraMuteDesired = false;
             root.cameraMuted = false;
             root.cameraStatusText = root._t("err_cam_no_exec", "Enable exec permission to mute camera");
             root.scheduleRebuild();
@@ -370,6 +419,7 @@ PluginMain {
         plugin.exec(["pw-link", "-l", "-I"], function (code, stdout, stderr) {
             if (code !== 0) {
                 root._cameraActionBusy = false;
+                root._cameraMuteDesired = false;
                 root.cameraMuted = false;
                 root.cameraStatusText = root._t("err_cam_pwlink", "Cannot mute camera: pw-link failed");
                 root.scheduleRebuild();
@@ -384,10 +434,12 @@ PluginMain {
                         root.cameraMuted = false;
                         root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
                     } else {
+                        root._cameraMuteDesired = true;
                         root.cameraMuted = true;
                         root.cameraStatusText = "";
                     }
                 } else if (root.cameraCount > 0) {
+                    root._cameraMuteDesired = false;
                     root.cameraMuted = false;
                     root.cameraStatusText = root._t("err_cam_still_active", "Camera stream could not be disconnected");
                 }
@@ -414,6 +466,7 @@ PluginMain {
 
                     if (failed > 0) {
                         root._cameraActionBusy = false;
+                        root._cameraMuteDesired = false;
                         root.cameraMuted = false;
                         root.cameraStatusText = root._t("err_cam_cut_failed", "Failed to disconnect camera link");
                         root.scheduleRebuild();
@@ -424,6 +477,7 @@ PluginMain {
                     plugin.exec(["pw-link", "-l", "-I"], function (vCode, vOut) {
                         root._cameraActionBusy = false;
                         if (vCode !== 0) {
+                            root._cameraMuteDesired = false;
                             root.cameraMuted = false;
                             root.cameraStatusText = root._t("err_cam_pwlink", "Cannot mute camera: pw-link failed");
                             root.scheduleRebuild();
@@ -434,10 +488,12 @@ PluginMain {
                             root.cameraMuted = false;
                             root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
                         } else if (remaining.length > 0) {
+                            root._cameraMuteDesired = false;
                             root.cameraMuted = false;
                             root.cameraStatusText = root._t("err_cam_still_active", "Camera stream could not be disconnected");
                         } else {
                             root._savedCameraLinks = saved;
+                            root._cameraMuteDesired = true;
                             root.cameraMuted = true;
                             root.cameraStatusText = "";
                         }
@@ -448,7 +504,7 @@ PluginMain {
         });
     }
 
-    function _restoreCameraLinks() {
+    function _restoreCameraLinks(detached) {
         if (!root.canExec) {
             root._savedCameraLinks = [];
             return;
@@ -456,7 +512,9 @@ PluginMain {
         var saved = root._savedCameraLinks.slice();
         root._savedCameraLinks = [];
         for (var i = 0; i < saved.length; i++) {
-            plugin.exec(["pw-link", saved[i].srcPort, saved[i].dstPort], null);
+            var argv = ["pw-link", saved[i].srcPort, saved[i].dstPort];
+            if (detached) Quickshell.execDetached(argv);
+            else plugin.exec(argv, null);
         }
     }
 
@@ -681,10 +739,10 @@ PluginMain {
         }
 
         // If camera mute is armed and a new PipeWire camera link appeared, cut it REGARDLESS of monitorCamera
-        if (root.cameraMuted && root._directCameraApps.length > 0) {
+        if ((root.cameraMuted || root._cameraMuteDesired) && root._directCameraApps.length > 0) {
             root.cameraMuted = false;
             root.cameraStatusText = root._directCamReason(root._directCameraApps[0].appName);
-        } else if (root.cameraMuted && sawLiveCameraLink) {
+        } else if (root._cameraMuteDesired && sawLiveCameraLink) {
             root._blockCameraLinks(false);
         }
 
@@ -755,9 +813,15 @@ PluginMain {
     }
 
     onUnloading: {
+        if ((root.cameraMuted || root._cameraMuteDesired) && root._savedCameraLinks.length > 0) {
+            root._restoreCameraLinks(true);
+        }
+        root._cameraMuteDesired = false;
+        root.cameraMuted = false;
         root._pluginLoaded = false;
         rebuildTimer.stop();
         startupTimer.stop();
+        wpctlSyncTimer.stop();
         if (plugin) plugin.log.info("Privacy controls plugin unloaded");
     }
 }
