@@ -15,6 +15,12 @@ A reactive privacy control center for [Serpantinum](https://serpantinum.dev): al
   - Uses `Quickshell.Services.Pipewire` reactively for audio/video nodes and links, and an `inotify` watcher (`camera_watch.py`) for direct `/dev/video*` access.
   - The `exec` permission is strictly checked before running `camera_watch.py`, `pw-link`, or `wpctl`.
 
+## Requirements
+
+- `python3` — runs `camera_watch.py` (`inotify` watcher for direct `/dev/video*` access).
+- `pw-link` (PipeWire) — disconnects and restores PipeWire camera links.
+- `wpctl` (WirePlumber) and `pactl` (PipeWire/PulseAudio) — reads and tracks mute state for virtual microphones (`Audio/Source/Virtual`) that do not expose `PwNode.audio`.
+
 ## Usage
 
 1. Link or install the plugin:

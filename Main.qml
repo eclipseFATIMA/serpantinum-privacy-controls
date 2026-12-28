@@ -36,6 +36,9 @@ PluginMain {
     property bool _pluginLoaded: false
     property bool _cameraActionBusy: false
     property bool _cameraMuteDesired: false
+    property bool _cameraWatchHealthy: false
+    property int _cameraWatchRetries: 0
+    readonly property bool cameraMutePending: root._cameraMuteDesired && !root.cameraMuted
 
     // wpctl mute state cache for virtual sources (Audio/Source/Virtual) whose PwNode has no `.audio`
     property bool _wpctlDefaultMicMuted: false
@@ -96,6 +99,17 @@ PluginMain {
     }
 
     // Event-driven inotify watcher for direct /dev/video* access (strictly gated by `exec` permission)
+    Timer {
+        id: cameraWatchRestartTimer
+        interval: 3000
+        repeat: false
+        onTriggered: {
+            if (root._pluginLoaded && root.canExec && !cameraWatcher.running) {
+                cameraWatcher.running = true;
+            }
+        }
+    }
+
     Process {
         id: cameraWatcher
         running: root._pluginLoaded && root.canExec && !!plugin && !!plugin.path
@@ -106,6 +120,8 @@ PluginMain {
                 if (trimmed === "") return;
                 try {
                     var payload = JSON.parse(trimmed);
+                    root._cameraWatchHealthy = true;
+                    root._cameraWatchRetries = 0;
                     root._v4l2Cameras = Array.isArray(payload.cameras) ? payload.cameras : [];
                     root._directCameraApps = Array.isArray(payload.apps) ? payload.apps : [];
                     if (root._directCameraApps.length > 0) {
@@ -126,14 +142,31 @@ PluginMain {
                 } catch (e) {}
             }
         }
+        onExited: function (exitCode, exitStatus) {
+            root._cameraWatchHealthy = false;
+            if (!root._pluginLoaded || !root.canExec) return;
+            if (root.cameraMuted) {
+                root.cameraMuted = false;
+                root.cameraStatusText = root._t("err_cam_watch_stopped", "Direct camera monitor stopped");
+                root.scheduleRebuild();
+            }
+            if (root._cameraWatchRetries < 5) {
+                root._cameraWatchRetries++;
+                cameraWatchRestartTimer.restart();
+            }
+        }
         onRunningChanged: {
             if (!running) {
+                root._cameraWatchHealthy = false;
                 root._v4l2Cameras = [];
                 root._directCameraApps = [];
-                if ((root.cameraMuted || root._cameraMuteDesired) && !root.canExec) {
+                if (!root.canExec && (root.cameraMuted || root._cameraMuteDesired)) {
                     root._cameraMuteDesired = false;
                     root.cameraMuted = false;
                     root.cameraStatusText = root._t("err_cam_no_exec", "Enable exec permission to mute camera");
+                } else if (root._pluginLoaded && root.canExec && root.cameraMuted) {
+                    root.cameraMuted = false;
+                    root.cameraStatusText = root._t("err_cam_watch_stopped", "Direct camera monitor stopped");
                 }
                 root.scheduleRebuild();
             }
@@ -382,6 +415,15 @@ PluginMain {
             root._cameraMuteDesired = false;
             root.cameraMuted = false;
             root.cameraStatusText = root._t("err_cam_no_exec", "Enable exec permission to mute camera");
+            root.scheduleRebuild();
+            return false;
+        }
+
+        if (!root._cameraWatchHealthy) {
+            root._cameraMuteDesired = false;
+            root.cameraMuted = false;
+            root.cameraStatusText = root._t("err_cam_watch_stopped", "Direct camera monitor stopped");
+            if (!cameraWatcher.running) cameraWatchRestartTimer.restart();
             root.scheduleRebuild();
             return false;
         }
@@ -822,6 +864,7 @@ PluginMain {
         rebuildTimer.stop();
         startupTimer.stop();
         wpctlSyncTimer.stop();
+        cameraWatchRestartTimer.stop();
         if (plugin) plugin.log.info("Privacy controls plugin unloaded");
     }
 }

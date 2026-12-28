@@ -32,13 +32,14 @@ BarFace {
     readonly property bool hasActive: root.isPreview ? true : (mainObj ? mainObj.hasActive : false)
     readonly property bool micMuted: root.isPreview ? false : (mainObj ? mainObj.defaultMicMuted : false)
     readonly property bool camMuted: root.isPreview ? false : (mainObj ? mainObj.cameraMuted : false)
+    readonly property bool camPending: root.isPreview ? false : (mainObj ? mainObj.cameraMutePending : false)
     readonly property bool hasMic: root.isPreview ? true : (mainObj ? mainObj.hasDefaultMic : false)
     readonly property bool hasCam: root.isPreview ? true : (mainObj ? mainObj.hasCameraDevice : false)
     readonly property string camStatus: root.isPreview ? "" : (mainObj ? mainObj.cameraStatusText : "")
     readonly property string errMsg: root.isPreview ? "" : (mainObj ? mainObj.errorText : "")
 
     // Visible when mic mute button is shown, camera mute button is shown on a machine with a camera, or anything is active/muted
-    property bool isFaceVisible: root.isPreview || root.showMicMute || (root.showCamMute && root.hasCam) || root.hasActive || root.micMuted || root.camMuted
+    property bool isFaceVisible: root.isPreview || root.showMicMute || (root.showCamMute && root.hasCam) || root.hasActive || root.micMuted || root.camMuted || root.camPending
 
     function kindLabel(kind) {
         if (!plugin) return kind === "mic" ? "Microphone" : (kind === "camera" ? "Camera" : "Screen share");
@@ -56,12 +57,14 @@ BarFace {
             ? plugin.t("tt_mic_muted", "Microphone is muted")
             : plugin.t("tt_mic_unmuted", "Microphone is active")));
 
-        if (root.hasCam || root.camMuted || root.cameraCount > 0) {
-            lines.push((root.camMuted ? "󰗟 " : "󰄀 ") + (root.camMuted
+        if (root.hasCam || root.camMuted || root.camPending || root.cameraCount > 0) {
+            lines.push(((root.camMuted || root.camPending) ? "󰗟 " : "󰄀 ") + (root.camMuted
                 ? plugin.t("tt_cam_muted", "Camera is muted")
-                : (root.cameraCount > 0
-                    ? plugin.t("tt_cam_in_use", "Camera in use")
-                    : plugin.t("tt_cam_ready", "Camera ready"))));
+                : (root.camPending
+                    ? plugin.t("tt_cam_pending", "Camera mute waiting for direct app to close")
+                    : (root.cameraCount > 0
+                        ? plugin.t("tt_cam_in_use", "Camera in use")
+                        : plugin.t("tt_cam_ready", "Camera ready")))));
         }
 
         if (root.camStatus !== "") {
@@ -92,7 +95,7 @@ BarFace {
         id: barGrid
 
         readonly property bool showMicSlot: root.showMicMute || root.micCount > 0 || root.micMuted
-        readonly property bool showCamSlot: (root.showCamMute && root.hasCam) || root.cameraCount > 0 || root.camMuted
+        readonly property bool showCamSlot: (root.showCamMute && root.hasCam) || root.cameraCount > 0 || root.camMuted || root.camPending
         readonly property bool showScrSlot: root.screenCount > 0
         readonly property bool showLabelText: root.isLabeled && root.hasActive && !root.isVertical && !root.isCompact
         readonly property bool showPopupBtn: !barGrid.showLabelText
@@ -117,7 +120,7 @@ BarFace {
                 anchors.fill: parent
                 radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
                 color: (root.themeObj && micClickArea.containsMouse)
-                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
+                    ? root.themeObj.surface1
                     : "transparent"
             }
 
@@ -161,17 +164,18 @@ BarFace {
                 anchors.fill: parent
                 radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
                 color: (root.themeObj && camClickArea.containsMouse)
-                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
+                    ? root.themeObj.surface1
                     : "transparent"
             }
 
             PluginIcon {
                 anchors.centerIn: parent
-                text: root.camMuted ? "󰗟" : "󰄀"
+                text: (root.camMuted || root.camPending) ? "󰗟" : "󰄀"
                 font.pixelSize: root.s(14)
                 color: {
-                    if (!root.themeObj) return root.camMuted ? "#f38ba8" : "#a6e3a1";
+                    if (!root.themeObj) return root.camMuted ? "#f38ba8" : (root.camPending ? "#fab387" : "#a6e3a1");
                     if (root.camMuted) return root.themeObj.red;
+                    if (root.camPending) return root.themeObj.peach;
                     if (root.cameraCount > 0) return root.themeObj.green;
                     return root.themeObj.text;
                 }
@@ -212,6 +216,7 @@ BarFace {
                 if (list.length === 1) return Priv.shortText(list[0].appName, 14);
                 return Priv.shortText(list[0].appName, 11) + " +" + (list.length - 1);
             }
+            textFormat: Text.PlainText
             font.pixelSize: root.s(12)
             font.weight: Font.Medium
             color: root.themeObj ? root.themeObj.text : "#cdd6f4"
@@ -229,7 +234,7 @@ BarFace {
                 anchors.fill: parent
                 radius: root.themeObj ? root.themeObj.borderRadius : root.s(6)
                 color: (root.themeObj && popBtnArea.containsMouse)
-                    ? Qt.rgba(root.themeObj.text.r, root.themeObj.text.g, root.themeObj.text.b, 0.10)
+                    ? root.themeObj.surface1
                     : "transparent"
             }
 
